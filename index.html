@@ -21,10 +21,8 @@
       --text-main: #f4ead5;
       --text-muted: #c8b69b;
       --accent: #d4a359;
-      --accent-dark: #8d5b24;
       --border: rgba(244, 234, 213, 0.14);
       --paper-bg: #f4e8cf;
-      --paper-shade: rgba(88, 56, 26, 0.14);
       --spine-shadow: rgba(28, 15, 5, 0.45);
     }
 
@@ -35,7 +33,6 @@
       --text-main: #2a1e17;
       --text-muted: #6b5848;
       --accent: #9c5a1c;
-      --accent-dark: #6b3b0f;
       --border: rgba(42, 30, 23, 0.14);
     }
 
@@ -68,13 +65,16 @@
       box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
     }
 
+    body.reading-mode .app-header {
+      display: none;
+    }
+
     .brand {
       display: flex;
       align-items: center;
       gap: 10px;
       font-weight: 700;
       font-size: 1.05rem;
-      letter-spacing: 0.2px;
     }
 
     .header-actions {
@@ -84,23 +84,28 @@
       flex-wrap: wrap;
     }
 
-    button, .btn {
+    button {
       appearance: none;
       border: 1px solid var(--border);
       background: var(--bg-card);
       color: var(--text-main);
       padding: 8px 12px;
       border-radius: 10px;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: transform 0.14s ease, background 0.14s ease;
+      transition: transform 0.14s ease, opacity 0.15s ease;
     }
 
-    button:active, .btn:active {
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button:active:not(:disabled) {
       transform: scale(0.97);
     }
 
@@ -174,9 +179,7 @@
       flex-direction: column;
       justify-content: space-between;
       cursor: pointer;
-      box-shadow:
-        inset 14px 0 18px rgba(0, 0, 0, 0.35),
-        4px 8px 16px rgba(0, 0, 0, 0.35);
+      box-shadow: inset 14px 0 18px rgba(0, 0, 0, 0.35), 4px 8px 16px rgba(0, 0, 0, 0.35);
       overflow: hidden;
     }
 
@@ -224,68 +227,137 @@
 
     /* Reader View */
     #readerView {
-      min-height: calc(100vh - 61px);
+      height: 100dvh;
+      width: 100vw;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 12px 24px;
-      gap: 14px;
+      background: var(--bg-outer);
+      overflow: hidden;
+      position: relative;
     }
 
     .reader-toolbar {
-      width: 100%;
-      max-width: 920px;
+      z-index: 20;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      padding: 10px 14px;
-      border-radius: 14px;
+      gap: 8px;
+      background: rgba(36, 27, 22, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+    }
+
+    body.light-theme .reader-toolbar {
+      background: rgba(247, 242, 231, 0.94);
+    }
+
+    .reader-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      max-width: 190px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .stage-wrap {
-      width: 100%;
-      max-width: 920px;
+      position: relative;
       flex: 1;
+      width: 100%;
+      overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      perspective: 1800px;
-      touch-action: pan-y;
+      perspective: 2200px;
+      touch-action: none;
+      padding: 10px;
+    }
+
+    .zoom-layer {
+      position: relative;
+      transform-origin: center center;
+      transition: transform 0.16s ease-out;
+      will-change: transform;
+      max-width: 100%;
+      max-height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .zoom-layer.no-transition {
+      transition: none;
     }
 
     .book-page {
       position: relative;
-      width: 100%;
-      max-width: 680px;
+      width: min(92vw, 700px);
       background: var(--paper-bg);
       border-radius: 6px 14px 14px 6px;
-      padding: 18px 18px 18px 28px;
+      padding: 14px 14px 14px 24px;
       box-shadow:
-        inset 24px 0 28px var(--spine-shadow),
-        0 20px 45px rgba(0, 0, 0, 0.55);
+        inset 26px 0 30px var(--spine-shadow),
+        0 24px 55px rgba(0, 0, 0, 0.6);
+      transform-style: preserve-3d;
       transform-origin: left center;
-      transition: transform 0.45s cubic-bezier(0.22, 0.8, 0.36, 1), opacity 0.25s ease;
+      transition: transform 0.55s cubic-bezier(0.2, 0.85, 0.25, 1), opacity 0.35s ease;
       overflow: hidden;
     }
 
     .book-page.sepia-warm {
       background: #efe0bf;
-      filter: sepia(0.18) contrast(0.98);
+      filter: sepia(0.16) contrast(0.98);
     }
 
-    .book-page.flip-next {
-      transform: rotateY(-22deg) translateX(-18px);
-      opacity: 0.65;
+    /* Realistic fold/curl overlay */
+    .page-curl {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.2, 0.85, 0.25, 1);
+      background: linear-gradient(
+        105deg,
+        transparent 52%,
+        rgba(255, 250, 238, 0.35) 68%,
+        rgba(42, 24, 10, 0.35) 82%,
+        rgba(20, 10, 4, 0.55) 100%
+      );
+      z-index: 4;
     }
 
-    .book-page.flip-prev {
-      transform: rotateY(22deg) translateX(18px);
-      opacity: 0.65;
+    .book-page.flip-out-next {
+      transform-origin: left center;
+      transform: rotateY(-78deg) scale(0.96);
+      opacity: 0.15;
+    }
+    .book-page.flip-out-next .page-curl {
+      opacity: 1;
+    }
+
+    .book-page.flip-in-next {
+      transform-origin: right center;
+      transform: rotateY(42deg) scale(0.98);
+      opacity: 0.2;
+      transition: none;
+    }
+
+    .book-page.flip-out-prev {
+      transform-origin: right center;
+      transform: rotateY(78deg) scale(0.96);
+      opacity: 0.15;
+    }
+    .book-page.flip-out-prev .page-curl {
+      opacity: 1;
+    }
+
+    .book-page.flip-in-prev {
+      transform-origin: left center;
+      transform: rotateY(-42deg) scale(0.98);
+      opacity: 0.2;
+      transition: none;
     }
 
     .book-page::before {
@@ -293,8 +365,9 @@
       position: absolute;
       inset: 0;
       pointer-events: none;
+      z-index: 3;
       background:
-        radial-gradient(circle at 0% 50%, rgba(45, 24, 8, 0.22), transparent 34%),
+        radial-gradient(circle at 0% 50%, rgba(45, 24, 8, 0.24), transparent 36%),
         repeating-linear-gradient(
           0deg,
           rgba(120, 82, 42, 0.025) 0px,
@@ -310,14 +383,32 @@
       height: auto;
       border-radius: 4px;
       mix-blend-mode: multiply;
+      user-select: none;
+      -webkit-user-drag: none;
     }
 
     .reader-nav {
+      z-index: 20;
       display: flex;
       align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
       justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      background: rgba(36, 27, 22, 0.92);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid var(--border);
+    }
+
+    body.light-theme .reader-nav {
+      background: rgba(247, 242, 231, 0.94);
+    }
+
+    .zoom-pill {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      min-width: 48px;
+      text-align: center;
     }
 
     /* Modal */
@@ -381,16 +472,16 @@
 
     .toast {
       position: fixed;
-      bottom: 18px;
+      bottom: 72px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 60;
       background: #2c1e16;
       color: #f7eedc;
       border: 1px solid var(--accent);
-      padding: 10px 16px;
+      padding: 9px 15px;
       border-radius: 999px;
-      font-size: 0.86rem;
+      font-size: 0.84rem;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     }
   </style>
@@ -403,7 +494,7 @@
     </div>
     <div class="header-actions">
       <button id="installBtn" class="primary hidden">Install App</button>
-      <button id="themeBtn" title="Theme badlein">🌓 Theme</button>
+      <button id="themeBtn">🌓 Theme</button>
       <button id="uploadBtn" class="primary">+ PDF Upload</button>
       <input id="pdfInput" type="file" accept="application/pdf,.pdf" class="hidden" />
     </div>
@@ -423,23 +514,31 @@
   <section id="readerView" class="hidden">
     <div class="reader-toolbar">
       <button id="backToLibraryBtn">← Library</button>
-      <strong id="activeBookTitle">Kitaab</strong>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <button id="paperToneBtn" title="Paper tone">📄 Warm Paper</button>
-        <button id="soundBtn" title="Flip sound">🔊</button>
+      <span class="reader-title" id="activeBookTitle">Kitaab</span>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button id="paperToneBtn">📄 Ivory</button>
+        <button id="soundBtn" title="Paper sound">🔊</button>
+        <button id="fullscreenBtn" title="Full Screen">⛶</button>
       </div>
     </div>
 
     <div class="stage-wrap" id="stageWrap">
-      <div class="book-page" id="bookPage">
-        <canvas id="pdfCanvas"></canvas>
+      <div class="zoom-layer" id="zoomLayer">
+        <div class="book-page sepia-warm" id="bookPage">
+          <div class="page-curl"></div>
+          <canvas id="pdfCanvas"></canvas>
+        </div>
       </div>
     </div>
 
     <div class="reader-nav">
-      <button id="prevPageBtn">← Pichla Page</button>
-      <span id="pageIndicator">Page 0 / 0</span>
-      <button id="nextPageBtn">Agla Page →</button>
+      <button id="prevPageBtn">← Pichla</button>
+      <span id="pageIndicator" style="font-size:0.86rem;">0 / 0</span>
+      <button id="nextPageBtn">Agla →</button>
+      <button id="zoomOutBtn" title="Zoom Out">－</button>
+      <span class="zoom-pill" id="zoomLabel">100%</span>
+      <button id="zoomInBtn" title="Zoom In">＋</button>
+      <button id="zoomResetBtn" title="Reset Zoom">1x</button>
     </div>
   </section>
 
@@ -447,7 +546,7 @@
   <div id="bookModal" class="modal-backdrop hidden">
     <div class="modal">
       <h3 id="modalTitle" style="margin:0;">Kitaab ka Naam Dein</h3>
-      <input id="bookNameInput" type="text" placeholder="Jaise: Trading in the Zone" />
+      <input id="bookNameInput" type="text" placeholder="Jaise: गुनाहों का देवता" />
       <div>
         <div class="book-meta" style="margin-bottom:6px;">Cover ka Rang</div>
         <div class="color-row" id="colorRow"></div>
@@ -478,10 +577,18 @@
     let activePdfDoc = null;
     let activeBook = null;
     let currentPage = 1;
-    let isRendering = false;
+    let isAnimating = false;
     let soundEnabled = true;
     let warmPaper = true;
     let deferredInstallPrompt = null;
+    let audioCtx = null;
+
+    // Zoom & Pan state
+    let scale = 1;
+    let panX = 0;
+    let panY = 0;
+    const MIN_SCALE = 1;
+    const MAX_SCALE = 3.5;
 
     const el = (id) => document.getElementById(id);
 
@@ -490,28 +597,81 @@
       t.textContent = msg;
       t.classList.remove('hidden');
       clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => t.classList.add('hidden'), 2600);
+      showToast._timer = setTimeout(() => t.classList.add('hidden'), 2200);
     }
 
-    function playFlipSound() {
+    // Soft realistic paper rustle (not a sharp shooting-game burst)
+    function playPaperRustle() {
       if (!soundEnabled) return;
       try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const bufferSize = ctx.sampleRate * 0.08;
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const duration = 0.24;
+        const length = Math.floor(audioCtx.sampleRate * duration);
+        const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
         const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+
+        let lastOut = 0;
+        for (let i = 0; i < length; i++) {
+          const t = i / length;
+          const white = Math.random() * 2 - 1;
+          // Pinkish/brownish soft fiber texture
+          lastOut = (lastOut + 0.08 * white) / 1.08;
+          const env = Math.sin(Math.PI * t) ** 1.7 * (0.65 + 0.35 * Math.sin(t * 18));
+          data[i] = (white * 0.25 + lastOut * 1.8) * env * 0.28;
         }
-        const src = ctx.createBufferSource();
+
+        const src = audioCtx.createBufferSource();
         src.buffer = buffer;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 1400;
-        src.connect(filter);
-        filter.connect(ctx.destination);
+
+        const bandpass = audioCtx.createBiquadFilter();
+        bandpass.type = 'bandpass';
+        bandpass.frequency.setValueAtTime(950, audioCtx.currentTime);
+        bandpass.frequency.exponentialRampToValueAtTime(1750, audioCtx.currentTime + duration * 0.65);
+        bandpass.Q.value = 0.7;
+
+        const lowpass = audioCtx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 2800;
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.55, audioCtx.currentTime + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+        src.connect(bandpass);
+        bandpass.connect(lowpass);
+        lowpass.connect(gain);
+        gain.connect(audioCtx.destination);
         src.start();
       } catch (_) {}
+    }
+
+    function applyTransform(instant = false) {
+      const layer = el('zoomLayer');
+      layer.classList.toggle('no-transition', instant);
+      layer.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
+      el('zoomLabel').textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function clampPan() {
+      const stage = el('stageWrap');
+      const maxX = Math.max(0, (stage.clientWidth * (scale - 1)) / 2);
+      const maxY = Math.max(0, (stage.clientHeight * (scale - 1)) / 2);
+      panX = Math.min(maxX, Math.max(-maxX, panX));
+      panY = Math.min(maxY, Math.max(-maxY, panY));
+    }
+
+    function setZoom(nextScale, resetPan = false) {
+      scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, nextScale));
+      if (resetPan || scale === 1) {
+        panX = 0;
+        panY = 0;
+      } else {
+        clampPan();
+      }
+      applyTransform(false);
     }
 
     function openDB() {
@@ -523,10 +683,7 @@
             database.createObjectStore(STORE_NAME, { keyPath: 'id' });
           }
         };
-        req.onsuccess = () => {
-          db = req.result;
-          resolve(db);
-        };
+        req.onsuccess = () => { db = req.result; resolve(db); };
         req.onerror = () => reject(req.error);
       });
     }
@@ -566,12 +723,15 @@
         btn.type = 'button';
         btn.className = 'color-swatch' + (hex === selectedColor ? ' active' : '');
         btn.style.background = hex;
-        btn.onclick = () => {
-          selectedColor = hex;
-          initColorSwatches();
-        };
+        btn.onclick = () => { selectedColor = hex; initColorSwatches(); };
         row.appendChild(btn);
       });
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
     }
 
     function renderLibrary() {
@@ -611,12 +771,6 @@
       });
     }
 
-    function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, (m) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[m]));
-    }
-
     function openUploadModal(file) {
       pendingUploadFile = file;
       editingBookId = null;
@@ -646,7 +800,6 @@
 
     async function saveModal() {
       const title = el('bookNameInput').value.trim() || 'Untitled Kitaab';
-
       if (editingBookId) {
         const book = books.find((b) => b.id === editingBookId);
         if (book) {
@@ -666,18 +819,12 @@
 
         const newBook = {
           id: 'book_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-          title,
-          color: selectedColor,
-          pageCount,
-          lastPage: 1,
-          data: buffer,
-          createdAt: Date.now()
+          title, color: selectedColor, pageCount, lastPage: 1, data: buffer, createdAt: Date.now()
         };
         await dbPut(newBook);
         books.unshift(newBook);
         showToast('Library mein save ho gayi');
       }
-
       closeModal();
       renderLibrary();
     }
@@ -695,96 +842,109 @@
 
       activeBook = book;
       currentPage = book.lastPage || 1;
+      setZoom(1, true);
+
       el('activeBookTitle').textContent = book.title;
       el('libraryView').classList.add('hidden');
       el('readerView').classList.remove('hidden');
+      document.body.classList.add('reading-mode');
 
-      showToast('Kitaab khul rahi hai...');
       const pdfData = book.data instanceof ArrayBuffer ? book.data.slice(0) : book.data;
       activePdfDoc = await pdfjsLib.getDocument({ data: pdfData }).promise;
       book.pageCount = activePdfDoc.numPages;
       await dbPut(book);
-      renderPage(currentPage);
+      await paintCanvas(currentPage);
     }
 
-    async function renderPage(num, direction = null) {
-      if (!activePdfDoc || isRendering) return;
-      isRendering = true;
+    async function paintCanvas(num) {
+      const page = await activePdfDoc.getPage(num);
+      const pageEl = el('bookPage');
+      const targetWidth = Math.max(260, (pageEl.clientWidth || 360) - 38);
+      const viewport = page.getViewport({ scale: 1 });
+      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+      const renderScale = Math.max(1.1, (targetWidth / viewport.width) * dpr * Math.min(1.8, scale));
+      const scaledViewport = page.getViewport({ scale: renderScale });
+
+      const canvas = el('pdfCanvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = scaledViewport.width;
+      canvas.height = scaledViewport.height;
+
+      await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+
+      currentPage = num;
+      el('pageIndicator').textContent = `${currentPage} / ${activePdfDoc.numPages}`;
+      el('prevPageBtn').disabled = currentPage <= 1;
+      el('nextPageBtn').disabled = currentPage >= activePdfDoc.numPages;
+
+      if (activeBook) {
+        activeBook.lastPage = currentPage;
+        await dbPut(activeBook);
+      }
+    }
+
+    async function flipToPage(nextNum, dir) {
+      if (!activePdfDoc || isAnimating || nextNum < 1 || nextNum > activePdfDoc.numPages) return;
+      isAnimating = true;
+      setZoom(1, true);
+      playPaperRustle();
 
       const pageEl = el('bookPage');
-      if (direction === 'next') pageEl.classList.add('flip-next');
-      if (direction === 'prev') pageEl.classList.add('flip-prev');
+      pageEl.classList.add(dir === 'next' ? 'flip-out-next' : 'flip-out-prev');
 
-      try {
-        const page = await activePdfDoc.getPage(num);
-        const containerWidth = Math.min(pageEl.clientWidth - 46, 634);
-        const viewport = page.getViewport({ scale: 1 });
-        const scale = Math.max(0.8, (containerWidth / viewport.width) * (window.devicePixelRatio || 1));
-        const scaledViewport = page.getViewport({ scale });
+      await new Promise((r) => setTimeout(r, 290));
+      await paintCanvas(nextNum);
 
-        const canvas = el('pdfCanvas');
-        const ctx = canvas.getContext('2d');
-        canvas.width = scaledViewport.width;
-        canvas.height = scaledViewport.height;
+      pageEl.classList.remove('flip-out-next', 'flip-out-prev');
+      pageEl.classList.add(dir === 'next' ? 'flip-in-next' : 'flip-in-prev');
+      pageEl.getBoundingClientRect();
+      pageEl.classList.remove('flip-in-next', 'flip-in-prev');
 
-        await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
-
-        currentPage = num;
-        el('pageIndicator').textContent = `Page ${currentPage} / ${activePdfDoc.numPages}`;
-        el('prevPageBtn').disabled = currentPage <= 1;
-        el('nextPageBtn').disabled = currentPage >= activePdfDoc.numPages;
-
-        if (activeBook) {
-          activeBook.lastPage = currentPage;
-          await dbPut(activeBook);
-        }
-      } finally {
-        setTimeout(() => {
-          pageEl.classList.remove('flip-next', 'flip-prev');
-          isRendering = false;
-        }, 160);
-      }
+      setTimeout(() => { isAnimating = false; }, 320);
     }
 
-    function goNext() {
-      if (activePdfDoc && currentPage < activePdfDoc.numPages) {
-        playFlipSound();
-        renderPage(currentPage + 1, 'next');
-      }
-    }
-
-    function goPrev() {
-      if (activePdfDoc && currentPage > 1) {
-        playFlipSound();
-        renderPage(currentPage - 1, 'prev');
-      }
-    }
-
-    // Events
+    // Controls
     el('uploadBtn').onclick = () => el('pdfInput').click();
     el('pdfInput').onchange = (e) => {
       const file = e.target.files && e.target.files[0];
       if (file) openUploadModal(file);
       e.target.value = '';
     };
-
     el('cancelModalBtn').onclick = closeModal;
     el('saveModalBtn').onclick = saveModal;
     el('searchInput').oninput = renderLibrary;
 
-    el('backToLibraryBtn').onclick = () => {
+    el('backToLibraryBtn').onclick = async () => {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+      document.body.classList.remove('reading-mode');
       el('readerView').classList.add('hidden');
       el('libraryView').classList.remove('hidden');
       renderLibrary();
     };
 
-    el('nextPageBtn').onclick = goNext;
-    el('prevPageBtn').onclick = goPrev;
+    el('nextPageBtn').onclick = () => flipToPage(currentPage + 1, 'next');
+    el('prevPageBtn').onclick = () => flipToPage(currentPage - 1, 'prev');
+
+    el('zoomInBtn').onclick = () => setZoom(scale + 0.35);
+    el('zoomOutBtn').onclick = () => setZoom(scale - 0.35);
+    el('zoomResetBtn').onclick = () => setZoom(1, true);
+
+    el('fullscreenBtn').onclick = async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await el('readerView').requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (_) {
+        showToast('Full-screen mode active');
+      }
+    };
 
     el('paperToneBtn').onclick = () => {
       warmPaper = !warmPaper;
       el('bookPage').classList.toggle('sepia-warm', warmPaper);
-      el('paperToneBtn').textContent = warmPaper ? '📄 Warm Paper' : '📄 Ivory';
+      el('paperToneBtn').textContent = warmPaper ? '📄 Ivory' : '📄 Crisp';
     };
 
     el('soundBtn').onclick = () => {
@@ -792,20 +952,69 @@
       el('soundBtn').textContent = soundEnabled ? '🔊' : '🔇';
     };
 
-    el('themeBtn').onclick = () => {
-      document.body.classList.toggle('light-theme');
-    };
+    el('themeBtn').onclick = () => document.body.classList.toggle('light-theme');
 
-    // Swipe support on phone
-    let touchStartX = 0;
+    // Pinch-to-zoom, pan & swipe
+    let gestureMode = null; // 'pinch' | 'pan' | 'swipe'
+    let startDist = 0;
+    let startScale = 1;
+    let startX = 0;
+    let startY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let lastTap = 0;
+
+    function getTouchDist(t1, t2) {
+      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
     el('stageWrap').addEventListener('touchstart', (e) => {
-      touchStartX = e.changedTouches[0].clientX;
+      if (e.touches.length === 2) {
+        gestureMode = 'pinch';
+        startDist = getTouchDist(e.touches[0], e.touches[1]);
+        startScale = scale;
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const now = Date.now();
+        if (now - lastTap < 280) {
+          setZoom(scale > 1.1 ? 1 : 2.1, true);
+          lastTap = 0;
+          return;
+        }
+        lastTap = now;
+        startX = t.clientX;
+        startY = t.clientY;
+        startPanX = panX;
+        startPanY = panY;
+        gestureMode = scale > 1.05 ? 'pan' : 'swipe';
+      }
     }, { passive: true });
+
+    el('stageWrap').addEventListener('touchmove', (e) => {
+      if (gestureMode === 'pinch' && e.touches.length === 2) {
+        const ratio = getTouchDist(e.touches[0], e.touches[1]) / Math.max(1, startDist);
+        scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, startScale * ratio));
+        clampPan();
+        applyTransform(true);
+      } else if (gestureMode === 'pan' && e.touches.length === 1 && scale > 1.05) {
+        panX = startPanX + (e.touches[0].clientX - startX);
+        panY = startPanY + (e.touches[0].clientY - startY);
+        clampPan();
+        applyTransform(true);
+      }
+    }, { passive: true });
+
     el('stageWrap').addEventListener('touchend', (e) => {
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      if (Math.abs(dx) > 55) {
-        if (dx < 0) goNext();
-        else goPrev();
+      if (gestureMode === 'swipe' && e.changedTouches.length === 1) {
+        const dx = e.changedTouches[0].clientX - startX;
+        if (Math.abs(dx) > 60) {
+          if (dx < 0) flipToPage(currentPage + 1, 'next');
+          else flipToPage(currentPage - 1, 'prev');
+        }
+      }
+      if (e.touches.length === 0) {
+        gestureMode = null;
+        applyTransform(false);
       }
     }, { passive: true });
 
@@ -824,19 +1033,14 @@
       el('installBtn').classList.add('hidden');
     };
 
-    // Service Worker Registration
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
     }
 
-    // Boot
     (async function init() {
       await openDB();
       books = await dbGetAll();
       books.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      el('bookPage').classList.toggle('sepia-warm', warmPaper);
       renderLibrary();
     })();
   </script>
