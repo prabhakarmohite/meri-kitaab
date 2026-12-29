@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meri-kitaab-v1';
+const CACHE_NAME = 'meri-kitaab-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -25,7 +25,38 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  const isAppShell = request.mode === 'navigate' || url.pathname.endsWith('/manifest.json');
+
+  if (isAppShell) {
+    event.respondWith(
+      fetch(request).then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          event.waitUntil(
+            caches.open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch((error) => console.warn('Could not update cached app shell:', error))
+          );
+        }
+        return response;
+      }).catch(async () => {
+        const cached = await caches.match(request) ||
+          (request.mode === 'navigate' ? await caches.match('./index.html') : null);
+        if (cached) return cached;
+        return new Response('The app is offline and this page is not cached yet.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      })
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    caches.match(request).then((cached) => cached || fetch(request))
   );
 });

@@ -69,6 +69,10 @@
       display: none;
     }
 
+    body.reading-mode {
+      overflow: hidden;
+    }
+
     .brand {
       display: flex;
       align-items: center;
@@ -227,6 +231,7 @@
 
     /* Reader View */
     #readerView {
+      height: 100vh;
       height: 100dvh;
       width: 100vw;
       display: flex;
@@ -234,6 +239,28 @@
       background: var(--bg-outer);
       overflow: hidden;
       position: relative;
+    }
+
+    body.reading-mode #readerView {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+    }
+
+    body.reader-fallback-fullscreen {
+      overflow: hidden;
+    }
+
+    body.reader-fallback-fullscreen #readerView {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
     }
 
     .reader-toolbar {
@@ -246,7 +273,7 @@
       background: rgba(36, 27, 22, 0.92);
       backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
-      padding: 8px 12px;
+      padding: max(8px, env(safe-area-inset-top)) 12px 8px;
     }
 
     body.light-theme .reader-toolbar {
@@ -273,6 +300,7 @@
       perspective: 2200px;
       touch-action: none;
       padding: 10px;
+      overscroll-behavior: contain;
     }
 
     .zoom-layer {
@@ -285,6 +313,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      transform-style: preserve-3d;
     }
 
     .zoom-layer.no-transition {
@@ -301,8 +330,7 @@
         inset 26px 0 30px var(--spine-shadow),
         0 24px 55px rgba(0, 0, 0, 0.6);
       transform-style: preserve-3d;
-      transform-origin: left center;
-      transition: transform 0.55s cubic-bezier(0.2, 0.85, 0.25, 1), opacity 0.35s ease;
+      backface-visibility: hidden;
       overflow: hidden;
     }
 
@@ -311,13 +339,12 @@
       filter: sepia(0.16) contrast(0.98);
     }
 
-    /* Realistic fold/curl overlay */
     .page-curl {
       position: absolute;
       inset: 0;
       pointer-events: none;
       opacity: 0;
-      transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.2, 0.85, 0.25, 1);
+      transition: opacity 0.65s ease;
       background: linear-gradient(
         105deg,
         transparent 52%,
@@ -328,36 +355,76 @@
       z-index: 4;
     }
 
-    .book-page.flip-out-next {
-      transform-origin: left center;
-      transform: rotateY(-78deg) scale(0.96);
-      opacity: 0.15;
+    .flip-sheet {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      padding: 14px 14px 14px 24px;
+      border-radius: 6px 14px 14px 6px;
+      background: var(--paper-bg);
+      box-shadow:
+        inset 26px 0 30px var(--spine-shadow),
+        0 24px 55px rgba(0, 0, 0, 0.6);
+      transform-style: preserve-3d;
+      backface-visibility: hidden;
+      overflow: hidden;
     }
-    .book-page.flip-out-next .page-curl {
+
+    .flip-sheet.is-flipping {
+      display: block;
+    }
+
+    .flip-sheet.is-turning {
+      transition: transform 680ms cubic-bezier(0.24, 0.72, 0.2, 1);
+    }
+
+    .flip-sheet[data-direction="next"] {
+      transform-origin: left center;
+    }
+
+    .flip-sheet[data-direction="prev"] {
+      transform-origin: right center;
+    }
+
+    .flip-sheet.is-turning[data-direction="next"] {
+      transform: rotateY(-172deg);
+    }
+
+    .flip-sheet.is-turning[data-direction="prev"] {
+      transform: rotateY(172deg);
+    }
+
+    .flip-sheet .page-curl {
+      opacity: 0;
+    }
+
+    .flip-sheet.is-turning .page-curl {
       opacity: 1;
     }
 
-    .book-page.flip-in-next {
-      transform-origin: right center;
-      transform: rotateY(42deg) scale(0.98);
-      opacity: 0.2;
-      transition: none;
+    .crease-shadow {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0;
+      background: linear-gradient(90deg, transparent 38%, rgba(35, 18, 7, 0.3) 49%, rgba(255, 247, 225, 0.58) 50%, rgba(28, 13, 5, 0.48) 53%, transparent 64%);
+      transition: opacity 240ms ease;
     }
 
-    .book-page.flip-out-prev {
-      transform-origin: right center;
-      transform: rotateY(78deg) scale(0.96);
-      opacity: 0.15;
-    }
-    .book-page.flip-out-prev .page-curl {
+    .flip-sheet.is-turning .crease-shadow {
       opacity: 1;
     }
 
-    .book-page.flip-in-prev {
-      transform-origin: left center;
-      transform: rotateY(-42deg) scale(0.98);
-      opacity: 0.2;
-      transition: none;
+    .flip-sheet canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 4px;
+      mix-blend-mode: multiply;
+      user-select: none;
+      -webkit-user-drag: none;
     }
 
     .book-page::before {
@@ -395,6 +462,7 @@
       gap: 10px;
       flex-wrap: wrap;
       padding: 10px 12px;
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
       background: rgba(36, 27, 22, 0.92);
       backdrop-filter: blur(8px);
       border-top: 1px solid var(--border);
@@ -525,8 +593,12 @@
     <div class="stage-wrap" id="stageWrap">
       <div class="zoom-layer" id="zoomLayer">
         <div class="book-page sepia-warm" id="bookPage">
-          <div class="page-curl"></div>
           <canvas id="pdfCanvas"></canvas>
+        </div>
+        <div class="flip-sheet" id="flipSheet" aria-hidden="true">
+          <div class="page-curl"></div>
+          <div class="crease-shadow"></div>
+          <canvas id="flipCanvas"></canvas>
         </div>
       </div>
     </div>
@@ -600,52 +672,52 @@
       showToast._timer = setTimeout(() => t.classList.add('hidden'), 2200);
     }
 
-    // Soft realistic paper rustle (not a sharp shooting-game burst)
+    function unlockAudio() {
+      const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextConstructor) return;
+      if (!audioCtx) audioCtx = new AudioContextConstructor();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch((error) => console.warn('Audio could not be unlocked:', error));
+      }
+    }
+
     function playPaperRustle() {
-      if (!soundEnabled) return;
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (!soundEnabled || !audioCtx) return;
 
-        const duration = 0.24;
-        const length = Math.floor(audioCtx.sampleRate * duration);
-        const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
-        const data = buffer.getChannelData(0);
+      const duration = 0.42;
+      const length = Math.floor(audioCtx.sampleRate * duration);
+      const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let filteredNoise = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const envelope = Math.sin(Math.PI * t) ** 1.5;
+        filteredNoise = filteredNoise * 0.92 + (Math.random() * 2 - 1) * 0.08;
+        data[i] = filteredNoise * envelope;
+      }
 
-        let lastOut = 0;
-        for (let i = 0; i < length; i++) {
-          const t = i / length;
-          const white = Math.random() * 2 - 1;
-          // Pinkish/brownish soft fiber texture
-          lastOut = (lastOut + 0.08 * white) / 1.08;
-          const env = Math.sin(Math.PI * t) ** 1.7 * (0.65 + 0.35 * Math.sin(t * 18));
-          data[i] = (white * 0.25 + lastOut * 1.8) * env * 0.28;
-        }
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      const bandpass = audioCtx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.frequency.setValueAtTime(720, audioCtx.currentTime);
+      bandpass.frequency.linearRampToValueAtTime(1250, audioCtx.currentTime + duration);
+      bandpass.Q.value = 0.55;
 
-        const src = audioCtx.createBufferSource();
-        src.buffer = buffer;
+      const lowpass = audioCtx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 1900;
 
-        const bandpass = audioCtx.createBiquadFilter();
-        bandpass.type = 'bandpass';
-        bandpass.frequency.setValueAtTime(950, audioCtx.currentTime);
-        bandpass.frequency.exponentialRampToValueAtTime(1750, audioCtx.currentTime + duration * 0.65);
-        bandpass.Q.value = 0.7;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.045, audioCtx.currentTime + 0.12);
+      gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + duration);
 
-        const lowpass = audioCtx.createBiquadFilter();
-        lowpass.type = 'lowpass';
-        lowpass.frequency.value = 2800;
-
-        const gain = audioCtx.createGain();
-        gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
-        gain.gain.linearRampToValueAtTime(0.55, audioCtx.currentTime + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-
-        src.connect(bandpass);
-        bandpass.connect(lowpass);
-        lowpass.connect(gain);
-        gain.connect(audioCtx.destination);
-        src.start();
-      } catch (_) {}
+      source.connect(bandpass);
+      bandpass.connect(lowpass);
+      lowpass.connect(gain);
+      gain.connect(audioCtx.destination);
+      source.start();
     }
 
     function applyTransform(instant = false) {
@@ -657,8 +729,9 @@
 
     function clampPan() {
       const stage = el('stageWrap');
-      const maxX = Math.max(0, (stage.clientWidth * (scale - 1)) / 2);
-      const maxY = Math.max(0, (stage.clientHeight * (scale - 1)) / 2);
+      const layer = el('zoomLayer');
+      const maxX = Math.max(0, (layer.offsetWidth * scale - stage.clientWidth) / 2);
+      const maxY = Math.max(0, (layer.offsetHeight * scale - stage.clientHeight) / 2);
       panX = Math.min(maxX, Math.max(-maxX, panX));
       panY = Math.min(maxY, Math.max(-maxY, panY));
     }
@@ -889,18 +962,34 @@
       setZoom(1, true);
       playPaperRustle();
 
-      const pageEl = el('bookPage');
-      pageEl.classList.add(dir === 'next' ? 'flip-out-next' : 'flip-out-prev');
+      const flipSheet = el('flipSheet');
+      const flipCanvas = el('flipCanvas');
+      const pageCanvas = el('pdfCanvas');
+      flipCanvas.width = pageCanvas.width;
+      flipCanvas.height = pageCanvas.height;
+      flipCanvas.getContext('2d').drawImage(pageCanvas, 0, 0);
+      flipSheet.classList.remove('is-turning');
+      flipSheet.classList.toggle('sepia-warm', warmPaper);
+      flipSheet.dataset.direction = dir;
+      flipSheet.classList.add('is-flipping');
+      flipSheet.getBoundingClientRect();
 
-      await new Promise((r) => setTimeout(r, 290));
-      await paintCanvas(nextNum);
-
-      pageEl.classList.remove('flip-out-next', 'flip-out-prev');
-      pageEl.classList.add(dir === 'next' ? 'flip-in-next' : 'flip-in-prev');
-      pageEl.getBoundingClientRect();
-      pageEl.classList.remove('flip-in-next', 'flip-in-prev');
-
-      setTimeout(() => { isAnimating = false; }, 320);
+      try {
+        await new Promise((resolve) => requestAnimationFrame(() => {
+          flipSheet.classList.add('is-turning');
+          resolve();
+        }));
+        await Promise.all([
+          paintCanvas(nextNum),
+          new Promise((resolve) => setTimeout(resolve, 680))
+        ]);
+      } catch (error) {
+        console.error('Could not turn PDF page:', error);
+        showToast('Page load nahi ho paya');
+      } finally {
+        flipSheet.classList.remove('is-turning', 'is-flipping');
+        isAnimating = false;
+      }
     }
 
     // Controls
@@ -915,8 +1004,13 @@
     el('searchInput').oninput = renderLibrary;
 
     el('backToLibraryBtn').onclick = async () => {
-      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
       document.body.classList.remove('reading-mode');
+      document.body.classList.remove('reader-fallback-fullscreen');
       el('readerView').classList.add('hidden');
       el('libraryView').classList.remove('hidden');
       renderLibrary();
@@ -929,17 +1023,45 @@
     el('zoomOutBtn').onclick = () => setZoom(scale - 0.35);
     el('zoomResetBtn').onclick = () => setZoom(1, true);
 
+    function updateFullscreenButton() {
+      const isFullscreen = Boolean(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.body.classList.contains('reader-fallback-fullscreen')
+      );
+      el('fullscreenBtn').textContent = isFullscreen ? '⛶ Exit' : '⛶';
+      el('fullscreenBtn').setAttribute('aria-label', isFullscreen ? 'Exit full screen' : 'Enter full screen');
+      el('fullscreenBtn').title = isFullscreen ? 'Exit Full Screen' : 'Full Screen';
+    }
+
     el('fullscreenBtn').onclick = async () => {
-      try {
-        if (!document.fullscreenElement) {
-          await el('readerView').requestFullscreen();
-        } else {
-          await document.exitFullscreen();
-        }
-      } catch (_) {
-        showToast('Full-screen mode active');
+      const isNativeFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isNativeFullscreen) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        return;
       }
+
+      if (document.body.classList.contains('reader-fallback-fullscreen')) {
+        document.body.classList.remove('reader-fallback-fullscreen');
+        updateFullscreenButton();
+        return;
+      }
+
+      try {
+        const reader = el('readerView');
+        if (reader.requestFullscreen) await reader.requestFullscreen();
+        else if (reader.webkitRequestFullscreen) reader.webkitRequestFullscreen();
+        else throw new Error('Fullscreen API is unavailable');
+      } catch (error) {
+        document.body.classList.add('reader-fallback-fullscreen');
+        showToast('Browser full screen unavailable; reader expanded');
+      }
+      updateFullscreenButton();
     };
+
+    document.addEventListener('fullscreenchange', updateFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
 
     el('paperToneBtn').onclick = () => {
       warmPaper = !warmPaper;
@@ -954,6 +1076,8 @@
 
     el('themeBtn').onclick = () => document.body.classList.toggle('light-theme');
 
+    document.addEventListener('pointerdown', unlockAudio, { once: true });
+
     // Pinch-to-zoom, pan & swipe
     let gestureMode = null; // 'pinch' | 'pan' | 'swipe'
     let startDist = 0;
@@ -963,6 +1087,7 @@
     let startPanX = 0;
     let startPanY = 0;
     let lastTap = 0;
+    let usedPinch = false;
 
     function getTouchDist(t1, t2) {
       return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -971,6 +1096,8 @@
     el('stageWrap').addEventListener('touchstart', (e) => {
       if (e.touches.length === 2) {
         gestureMode = 'pinch';
+        usedPinch = true;
+        lastTap = 0;
         startDist = getTouchDist(e.touches[0], e.touches[1]);
         startScale = scale;
       } else if (e.touches.length === 1) {
@@ -979,6 +1106,7 @@
         if (now - lastTap < 280) {
           setZoom(scale > 1.1 ? 1 : 2.1, true);
           lastTap = 0;
+          gestureMode = null;
           return;
         }
         lastTap = now;
@@ -986,34 +1114,45 @@
         startY = t.clientY;
         startPanX = panX;
         startPanY = panY;
-        gestureMode = scale > 1.05 ? 'pan' : 'swipe';
+        usedPinch = false;
+        gestureMode = scale > MIN_SCALE ? 'pan' : 'swipe';
       }
-    }, { passive: true });
+    }, { passive: false });
 
     el('stageWrap').addEventListener('touchmove', (e) => {
       if (gestureMode === 'pinch' && e.touches.length === 2) {
+        e.preventDefault();
         const ratio = getTouchDist(e.touches[0], e.touches[1]) / Math.max(1, startDist);
         scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, startScale * ratio));
         clampPan();
         applyTransform(true);
-      } else if (gestureMode === 'pan' && e.touches.length === 1 && scale > 1.05) {
+      } else if (gestureMode === 'pan' && e.touches.length === 1 && scale > MIN_SCALE) {
+        e.preventDefault();
         panX = startPanX + (e.touches[0].clientX - startX);
         panY = startPanY + (e.touches[0].clientY - startY);
         clampPan();
         applyTransform(true);
       }
-    }, { passive: true });
+    }, { passive: false });
 
     el('stageWrap').addEventListener('touchend', (e) => {
-      if (gestureMode === 'swipe' && e.changedTouches.length === 1) {
+      if (gestureMode === 'swipe' && !usedPinch && e.changedTouches.length === 1) {
         const dx = e.changedTouches[0].clientX - startX;
         if (Math.abs(dx) > 60) {
           if (dx < 0) flipToPage(currentPage + 1, 'next');
           else flipToPage(currentPage - 1, 'prev');
         }
       }
-      if (e.touches.length === 0) {
+      if (e.touches.length === 1 && gestureMode === 'pinch') {
+        const t = e.touches[0];
+        gestureMode = scale > MIN_SCALE ? 'pan' : null;
+        startX = t.clientX;
+        startY = t.clientY;
+        startPanX = panX;
+        startPanY = panY;
+      } else if (e.touches.length === 0) {
         gestureMode = null;
+        usedPinch = false;
         applyTransform(false);
       }
     }, { passive: true });
@@ -1034,7 +1173,11 @@
     };
 
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then((registration) => registration.update())
+          .catch((error) => console.warn('Service worker registration failed:', error));
+      });
     }
 
     (async function init() {
