@@ -1,0 +1,19 @@
+{
+  "name": "Meri Kitaab - PDF Book Reader",
+  "short_name": "Meri Kitaab",
+  "description": "Offline PDF Flipbook Reader & Personal Library",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1a1410",
+  "theme_color": "#3e2723",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
