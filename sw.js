@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meri-kitaab-v4';
+const CACHE_NAME = 'meri-kitaab-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -29,7 +29,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  const isAppShell = request.mode === 'navigate' || url.pathname.endsWith('/manifest.json');
+  const isAppShell = request.mode === 'navigate' ||
+    request.destination === 'document' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('/manifest.json');
 
   if (isAppShell) {
     event.respondWith(

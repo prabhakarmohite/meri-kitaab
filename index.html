@@ -152,13 +152,17 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      width: min(92vw, 680px);
+      height: 100%;
+      max-width: 100%;
     }
 
     .curl-stage {
       position: relative;
-      width: min(92vw, 680px);
+      width: auto;
+      height: 100%;
+      max-width: 100%;
       aspect-ratio: 3 / 4.25;
-      max-height: 100%;
       border-radius: 6px 12px 12px 6px;
       box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
       overflow: hidden;
@@ -290,8 +294,8 @@
     let warmPaper = true, soundEnabled = true, deferredInstallPrompt = null, audioCtx = null;
 
     let scale = 1, panX = 0, panY = 0;
-    let dragDir = null, curlProgress = 0, isAnimatingCurl = false;
-    let zoomAnimation = 0, lastTap = null, lastTouchZoomAt = 0, gesture = null;
+    let dragDir = null, curlProgress = 0, activeCurl = null, isAnimatingCurl = false;
+    let zoomAnimation = 0, tapTimer = 0, lastTap = null, lastTouchZoomAt = 0, gesture = null;
     const pointers = new Map();
 
     const el = (id) => document.getElementById(id);
@@ -451,7 +455,81 @@
       return c;
     }
 
-    function drawCurlFrame(topImg, underImg, progress, dir) {
+    function clipPolygonToSide(points, midpoint, normal, side) {
+      const clipped = [];
+      for (let i = 0; i < points.length; i++) {
+        const start = points[i];
+        const end = points[(i + 1) % points.length];
+        const startDistance = ((start.x - midpoint.x) * normal.x + (start.y - midpoint.y) * normal.y) * side;
+        const endDistance = ((end.x - midpoint.x) * normal.x + (end.y - midpoint.y) * normal.y) * side;
+        const startInside = startDistance >= 0;
+        const endInside = endDistance >= 0;
+
+        if (startInside) clipped.push(start);
+        if (startInside !== endInside) {
+          const ratio = startDistance / (startDistance - endDistance);
+          clipped.push({
+            x: start.x + ratio * (end.x - start.x),
+            y: start.y + ratio * (end.y - start.y)
+          });
+        }
+      }
+      return clipped;
+    }
+
+    function clipPolygonToRect(points, width, height) {
+      let clipped = points;
+      const edges = [
+        (point) => point.x,
+        (point) => width - point.x,
+        (point) => point.y,
+        (point) => height - point.y
+      ];
+      edges.forEach((distanceFromEdge) => {
+        const output = [];
+        for (let i = 0; i < clipped.length; i++) {
+          const start = clipped[i];
+          const end = clipped[(i + 1) % clipped.length];
+          const startDistance = distanceFromEdge(start);
+          const endDistance = distanceFromEdge(end);
+          const startInside = startDistance >= 0;
+          const endInside = endDistance >= 0;
+          if (startInside) output.push(start);
+          if (startInside !== endInside) {
+            const ratio = startDistance / (startDistance - endDistance);
+            output.push({
+              x: start.x + ratio * (end.x - start.x),
+              y: start.y + ratio * (end.y - start.y)
+            });
+          }
+        }
+        clipped = output;
+      });
+      return clipped;
+    }
+
+    function tracePolygon(ctx, points) {
+      if (!points.length) return;
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+      ctx.closePath();
+    }
+
+    function curlProgressFor(curl) {
+      if (!curl) return 0;
+      const width = topCanvas.width || 1, height = topCanvas.height || 1;
+      const inwardX = curl.dir === 'next'
+        ? curl.corner.x - curl.point.x
+        : curl.point.x - curl.corner.x;
+      const inwardY = curl.corner.y === 0
+        ? curl.point.y - curl.corner.y
+        : curl.corner.y - curl.point.y;
+      const distance = Math.hypot(Math.max(0, inwardX), Math.max(0, inwardY));
+      return Math.max(0, Math.min(1, distance / Math.hypot(width, height)));
+    }
+
+    function drawCurlFrame(topImg, underImg, curl) {
       const w = topImg.width, h = topImg.height;
       [topCanvas, underCanvas, curlCanvas].forEach((canvas) => {
         if (canvas.width !== w || canvas.height !== h) {
@@ -469,94 +547,97 @@
       tCtx.clearRect(0, 0, w, h);
       cCtx.clearRect(0, 0, w, h);
 
-      const p = Math.max(0, Math.min(1, progress));
-      if (p <= 0.001) {
+      if (!curl) {
         tCtx.drawImage(topImg, 0, 0, w, h);
         return;
       }
 
-      const next = dir === 'next';
-      const foldX = next ? w * (1 - p) : w * p;
-      const tilt = w * 0.035 * Math.sin(p * Math.PI);
-      const foldTop = Math.max(0, Math.min(w, foldX + (next ? tilt : -tilt)));
-      const foldBottom = Math.max(0, Math.min(w, foldX + (next ? -tilt : tilt)));
-
-      // The unturned part remains on top of the revealed page.
-      tCtx.save();
-      tCtx.beginPath();
-      if (next) {
-        tCtx.moveTo(0, 0);
-        tCtx.lineTo(foldTop, 0);
-        tCtx.lineTo(foldBottom, h);
-        tCtx.lineTo(0, h);
-      } else {
-        tCtx.moveTo(w, 0);
-        tCtx.lineTo(foldTop, 0);
-        tCtx.lineTo(foldBottom, h);
-        tCtx.lineTo(w, h);
+      const dx = curl.point.x - curl.corner.x;
+      const dy = curl.point.y - curl.corner.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance < 2) {
+        tCtx.drawImage(topImg, 0, 0, w, h);
+        return;
       }
-      tCtx.closePath();
-      tCtx.clip();
-      tCtx.drawImage(topImg, 0, 0, w, h);
-      tCtx.restore();
 
-      // Cast the folded sheet's soft shadow onto the page underneath.
-      uCtx.save();
-      uCtx.beginPath();
-      if (next) {
-        uCtx.moveTo(foldTop, 0); uCtx.lineTo(w, 0); uCtx.lineTo(w, h); uCtx.lineTo(foldBottom, h);
-      } else {
-        uCtx.moveTo(0, 0); uCtx.lineTo(foldTop, 0); uCtx.lineTo(foldBottom, h); uCtx.lineTo(0, h);
+      const normal = { x: dx / distance, y: dy / distance };
+      const midpoint = { x: (curl.corner.x + curl.point.x) / 2, y: (curl.corner.y + curl.point.y) / 2 };
+      const page = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+      const cornerSide = Math.sign(
+        (curl.corner.x - midpoint.x) * normal.x + (curl.corner.y - midpoint.y) * normal.y
+      ) || 1;
+      const flap = clipPolygonToSide(page, midpoint, normal, cornerSide);
+      const stationary = clipPolygonToSide(page, midpoint, normal, -cornerSide);
+      const a = 1 - 2 * normal.x * normal.x;
+      const b = -2 * normal.x * normal.y;
+      const c = b;
+      const d = 1 - 2 * normal.y * normal.y;
+      const offset = 2 * (midpoint.x * normal.x + midpoint.y * normal.y);
+      const reflect = (point) => ({
+        x: a * point.x + c * point.y + normal.x * offset,
+        y: b * point.x + d * point.y + normal.y * offset
+      });
+      const projectedFlap = clipPolygonToRect(flap.map(reflect), w, h);
+
+      if (stationary.length > 2) {
+        tracePolygon(tCtx, stationary);
+        tCtx.save();
+        tCtx.clip();
+        tCtx.drawImage(topImg, 0, 0, w, h);
+        tCtx.restore();
       }
-      uCtx.closePath();
-      uCtx.clip();
-      uCtx.beginPath();
-      uCtx.moveTo(foldTop, 0);
-      uCtx.lineTo(foldBottom, h);
-      uCtx.strokeStyle = 'rgba(45, 27, 13, 0.42)';
-      uCtx.lineWidth = Math.max(2, w * 0.006);
-      uCtx.shadowColor = 'rgba(38, 22, 10, 0.46)';
-      uCtx.shadowBlur = w * 0.025;
-      uCtx.stroke();
-      uCtx.restore();
 
-      // The turned sheet's back is a warm, mirrored face with light print bleed-through.
-      cCtx.save();
-      cCtx.beginPath();
-      if (next) {
-        cCtx.moveTo(foldTop, 0); cCtx.lineTo(w, 0); cCtx.lineTo(w, h); cCtx.lineTo(foldBottom, h);
-      } else {
-        cCtx.moveTo(0, 0); cCtx.lineTo(foldTop, 0); cCtx.lineTo(foldBottom, h); cCtx.lineTo(0, h);
+      if (flap.length > 2) {
+        tracePolygon(uCtx, flap);
+        uCtx.save();
+        uCtx.clip();
+        uCtx.beginPath();
+        uCtx.moveTo(midpoint.x - normal.y * (w + h), midpoint.y + normal.x * (w + h));
+        uCtx.lineTo(midpoint.x + normal.y * (w + h), midpoint.y - normal.x * (w + h));
+        uCtx.strokeStyle = 'rgba(45, 27, 13, 0.34)';
+        uCtx.lineWidth = Math.max(2, w * 0.005);
+        uCtx.shadowColor = 'rgba(38, 22, 10, 0.42)';
+        uCtx.shadowBlur = w * 0.022;
+        uCtx.stroke();
+        uCtx.restore();
       }
-      cCtx.closePath();
-      cCtx.clip();
-      cCtx.fillStyle = warmPaper ? '#d9c8a9' : '#eee7da';
-      cCtx.fillRect(0, 0, w, h);
-      cCtx.globalAlpha = 0.36;
-      cCtx.translate(w, 0);
-      cCtx.scale(-1, 1);
-      cCtx.drawImage(topImg, 0, 0, w, h);
-      cCtx.setTransform(1, 0, 0, 1, 0, 0);
-      cCtx.globalAlpha = 1;
 
-      const ridgeX = (foldTop + foldBottom) / 2;
-      const ridgeWidth = Math.max(12, w * (0.035 + 0.065 * Math.sin(p * Math.PI)));
-      const ridge = cCtx.createLinearGradient(ridgeX - ridgeWidth, 0, ridgeX + ridgeWidth, 0);
-      ridge.addColorStop(0, 'rgba(76, 48, 24, 0.24)');
-      ridge.addColorStop(0.28, 'rgba(255, 248, 229, 0.12)');
-      ridge.addColorStop(0.5, 'rgba(255, 252, 240, 0.68)');
-      ridge.addColorStop(0.72, 'rgba(255, 248, 229, 0.16)');
-      ridge.addColorStop(1, 'rgba(65, 39, 20, 0.22)');
-      cCtx.fillStyle = ridge;
-      cCtx.fillRect(ridgeX - ridgeWidth, 0, ridgeWidth * 2, h);
-      cCtx.restore();
+      // The reflected flap overlays the stationary page while the original corner reveals the next page.
+      if (projectedFlap.length > 2) {
+        tracePolygon(cCtx, projectedFlap);
+        cCtx.save();
+        cCtx.clip();
+        cCtx.fillStyle = warmPaper ? '#d9c8a9' : '#eee7da';
+        cCtx.fillRect(0, 0, w, h);
+        cCtx.globalAlpha = 0.36;
+        cCtx.setTransform(a, b, c, d, normal.x * offset, normal.y * offset);
+        cCtx.drawImage(topImg, 0, 0, w, h);
+        cCtx.setTransform(1, 0, 0, 1, 0, 0);
+        cCtx.globalAlpha = 1;
+
+        const ridgeWidth = Math.max(12, w * 0.075);
+        const ridge = cCtx.createLinearGradient(
+          midpoint.x - normal.x * ridgeWidth, midpoint.y - normal.y * ridgeWidth,
+          midpoint.x + normal.x * ridgeWidth, midpoint.y + normal.y * ridgeWidth
+        );
+        ridge.addColorStop(0, 'rgba(76, 48, 24, 0.24)');
+        ridge.addColorStop(0.28, 'rgba(255, 248, 229, 0.12)');
+        ridge.addColorStop(0.5, 'rgba(255, 252, 240, 0.68)');
+        ridge.addColorStop(0.72, 'rgba(255, 248, 229, 0.16)');
+        ridge.addColorStop(1, 'rgba(65, 39, 20, 0.22)');
+        cCtx.fillStyle = ridge;
+        cCtx.fillRect(0, 0, w, h);
+        cCtx.restore();
+      }
     }
 
     async function syncPages(pageNum) {
       currentPage = pageNum;
+      activeCurl = null;
+      curlProgress = 0;
       const topImg = await renderPageToOffscreen(currentPage);
       if (!topImg) return;
-      drawCurlFrame(topImg, null, 0, 'next');
+      drawCurlFrame(topImg, null, null);
       el('pageIndicator').textContent = `${currentPage} / ${activePdfDoc.numPages}`;
       el('prevPageBtn').disabled = currentPage <= 1;
       el('nextPageBtn').disabled = currentPage >= activePdfDoc.numPages;
@@ -575,21 +656,37 @@
         const underImg = await renderPageToOffscreen(underNum);
         if (!topImg) return;
         if (!underImg) {
-          drawCurlFrame(topImg, null, 0, dir);
+          drawCurlFrame(topImg, null, null);
           return;
         }
         if (commitPage) playPaperRustle();
 
-        const start = curlProgress;
+        const sign = dir === 'next' ? -1 : 1;
+        const corner = activeCurl?.dir === dir
+          ? activeCurl.corner
+          : { x: dir === 'next' ? topImg.width : 0, y: dir === 'next' ? topImg.height : 0 };
+        const from = activeCurl?.dir === dir
+          ? activeCurl.point
+          : { x: corner.x, y: corner.y };
+        const to = { x: corner.x + sign * topImg.width * 2 * targetProgress, y: corner.y };
         const t0 = performance.now();
-        const dur = 360;
+        const dur = 460;
 
         await new Promise((resolve) => {
           function step(now) {
             const t = Math.min(1, (now - t0) / dur);
-            const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-            curlProgress = start + (targetProgress - start) * ease;
-            drawCurlFrame(topImg, underImg, curlProgress, dir);
+            const ease = (1 - Math.pow(2, -10 * t)) / (1 - Math.pow(2, -10));
+            const arc = Math.sin(Math.PI * t) * topImg.height * 0.12 * (dir === 'next' ? -1 : 1);
+            activeCurl = {
+              dir,
+              corner,
+              point: {
+                x: from.x + (to.x - from.x) * ease,
+                y: from.y + (to.y - from.y) * ease + arc
+              }
+            };
+            curlProgress = curlProgressFor(activeCurl);
+            drawCurlFrame(topImg, underImg, activeCurl);
             if (t < 1) requestAnimationFrame(step);
             else resolve();
           }
@@ -598,11 +695,13 @@
 
         curlProgress = 0;
         dragDir = null;
+        activeCurl = null;
         if (commitPage) await syncPages(underNum);
-        else drawCurlFrame(topImg, null, 0, dir);
+        else drawCurlFrame(topImg, null, null);
       } finally {
         curlProgress = 0;
         dragDir = null;
+        activeCurl = null;
         isAnimatingCurl = false;
       }
     }
@@ -665,6 +764,8 @@
       const book = books.find((b) => b.id === id);
       if (!book) return;
       activeBook = book;
+      activeCurl = null;
+      curlProgress = 0;
       pageCache.clear();
       cancelZoomAnimation();
       setZoom(1);
@@ -687,8 +788,9 @@
       if (gesture?.kind === 'curl') {
         curlProgress = 0;
         dragDir = null;
+        activeCurl = null;
         renderPageToOffscreen(currentPage).then((page) => {
-          if (page && !isAnimatingCurl) drawCurlFrame(page, null, 0, 'next');
+          if (page && !isAnimatingCurl) drawCurlFrame(page, null, null);
         }).catch((error) => {
           console.error('Could not reset the page curl:', error);
           showToast('Page could not be rendered.');
@@ -713,6 +815,17 @@
         e.preventDefault();
         return;
       }
+      const pageRect = el('curlStage').getBoundingClientRect();
+      const localX = e.clientX - pageRect.left;
+      const localY = e.clientY - pageRect.top;
+      const edgeWidth = pageRect.width * 0.22;
+      const tapDir = localX >= pageRect.width - edgeWidth
+        ? 'next'
+        : localX <= edgeWidth ? 'prev' : null;
+      const corner = tapDir ? {
+        x: tapDir === 'next' ? topCanvas.width : 0,
+        y: localY < pageRect.height / 2 ? 0 : topCanvas.height
+      } : null;
       gesture = {
         kind: scale > 1.001 ? 'pan' : 'pending',
         pointerId: e.pointerId,
@@ -720,7 +833,9 @@
         startY: e.clientY,
         lastX: e.clientX,
         lastY: e.clientY,
-        type: e.pointerType
+        type: e.pointerType,
+        tapDir,
+        corner
       };
     });
 
@@ -749,19 +864,27 @@
         if (scale > 1.001) {
           gesture.kind = 'pan';
         } else {
-          const pageRect = el('curlStage').getBoundingClientRect();
-          const localX = gesture.startX - pageRect.left;
-          const edgeWidth = pageRect.width * 0.18;
-          if (localX >= pageRect.width - edgeWidth && dx < 0 && currentPage < activePdfDoc?.numPages) {
+          const inwardY = gesture.corner ? (gesture.corner.y === 0 ? dy : -dy) : -Infinity;
+          const inwardX = gesture.tapDir === 'next' ? -dx : gesture.tapDir === 'prev' ? dx : -Infinity;
+          if (gesture.tapDir === 'next' && Math.max(inwardX, inwardY) > 7 && currentPage < activePdfDoc?.numPages) {
             gesture.kind = 'curl';
             gesture.dir = dragDir = 'next';
-          } else if (localX <= edgeWidth && dx > 0 && currentPage > 1) {
+          } else if (gesture.tapDir === 'prev' && Math.max(inwardX, inwardY) > 7 && currentPage > 1) {
             gesture.kind = 'curl';
             gesture.dir = dragDir = 'prev';
           }
           if (gesture.kind === 'curl') {
             const currentGesture = gesture;
             const underPage = currentGesture.dir === 'next' ? currentPage + 1 : currentPage - 1;
+            const pageRect = el('curlStage').getBoundingClientRect();
+            activeCurl = {
+              dir: currentGesture.dir,
+              corner: currentGesture.corner,
+              point: {
+                x: (gesture.startX - pageRect.left) * topCanvas.width / pageRect.width,
+                y: (gesture.startY - pageRect.top) * topCanvas.height / pageRect.height
+              }
+            };
             currentGesture.imagesPromise = Promise.all([
               renderPageToOffscreen(currentPage),
               renderPageToOffscreen(underPage)
@@ -769,7 +892,7 @@
               if (gesture === currentGesture && topImg) {
                 currentGesture.topImg = topImg;
                 currentGesture.underImg = underImg;
-                drawCurlFrame(topImg, underImg, curlProgress, currentGesture.dir);
+                drawCurlFrame(topImg, underImg, activeCurl);
               }
             }).catch((error) => {
               console.error('Could not render the page curl:', error);
@@ -780,11 +903,24 @@
       }
 
       if (gesture.kind === 'curl') {
-        const width = Math.max(1, el('curlStage').getBoundingClientRect().width);
-        curlProgress = gesture.dir === 'next'
-          ? Math.max(0, Math.min(1, -dx / (width * 0.72)))
-          : Math.max(0, Math.min(1, dx / (width * 0.72)));
-        if (gesture.topImg) drawCurlFrame(gesture.topImg, gesture.underImg, curlProgress, gesture.dir);
+        const pageRect = el('curlStage').getBoundingClientRect();
+        const width = topCanvas.width;
+        const height = topCanvas.height;
+        let pointX = (e.clientX - pageRect.left) * width / pageRect.width;
+        let pointY = (e.clientY - pageRect.top) * height / pageRect.height;
+        const corner = gesture.corner;
+        pointX = Math.max(-width, Math.min(width * 2, pointX));
+        pointY = Math.max(-height, Math.min(height * 2, pointY));
+        const maxDistance = Math.hypot(width, height) * 1.5;
+        const moveX = pointX - corner.x, moveY = pointY - corner.y;
+        const distance = Math.hypot(moveX, moveY);
+        if (distance > maxDistance) {
+          pointX = corner.x + moveX * maxDistance / distance;
+          pointY = corner.y + moveY * maxDistance / distance;
+        }
+        activeCurl = { dir: gesture.dir, corner, point: { x: pointX, y: pointY } };
+        curlProgress = curlProgressFor(activeCurl);
+        if (gesture.topImg) drawCurlFrame(gesture.topImg, gesture.underImg, activeCurl);
       }
       gesture.lastX = e.clientX;
       gesture.lastY = e.clientY;
@@ -818,16 +954,30 @@
         await animateCurlTo(commit ? 1 : 0, finishedGesture.dir, commit);
         return;
       }
-      if (cancelled || finishedGesture.kind !== 'pending' || !point || point.type !== 'touch') return;
+      if (cancelled || finishedGesture.kind !== 'pending' || !point) return;
 
       const moved = Math.hypot(point.x - finishedGesture.startX, point.y - finishedGesture.startY);
       if (moved > 10) return;
       const now = Date.now();
-      if (lastTap && now - lastTap.time < 320 && Math.hypot(point.x - lastTap.x, point.y - lastTap.y) < 40) {
+      if (point.type === 'touch' && lastTap && now - lastTap.time < 320 &&
+          Math.hypot(point.x - lastTap.x, point.y - lastTap.y) < 40) {
+        clearTimeout(tapTimer);
+        tapTimer = 0;
         lastTap = null;
-        lastTouchZoomAt = now;
+        if (point.type === 'touch') lastTouchZoomAt = now;
         zoomTo(scale > 1.05 ? 1 : 2.2, point.x, point.y);
-      } else lastTap = { time: now, x: point.x, y: point.y };
+      } else {
+        clearTimeout(tapTimer);
+        lastTap = { time: now, x: point.x, y: point.y };
+        if (finishedGesture.tapDir) {
+          tapTimer = setTimeout(() => {
+            tapTimer = 0;
+            const dir = finishedGesture.tapDir;
+            if (dir === 'next' && currentPage < activePdfDoc?.numPages) animateCurlTo(1, dir, true);
+            else if (dir === 'prev' && currentPage > 1) animateCurlTo(1, dir, true);
+          }, 320);
+        }
+      }
     }
 
     const handlePointerFinish = (e, cancelled) => {
@@ -844,6 +994,9 @@
     stageWrap.addEventListener('dblclick', (e) => {
       e.preventDefault();
       if (Date.now() - lastTouchZoomAt < 600) return;
+      clearTimeout(tapTimer);
+      tapTimer = 0;
+      lastTap = null;
       zoomTo(scale > 1.05 ? 1 : 2.2, e.clientX, e.clientY);
     });
 
