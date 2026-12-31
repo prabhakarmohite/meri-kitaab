@@ -142,6 +142,7 @@
       justify-content: center;
       touch-action: none;
       padding: 10px;
+      overscroll-behavior: contain;
     }
 
     .zoom-layer {
@@ -288,13 +289,10 @@
     let activePdfDoc = null, activeBook = null, currentPage = 1;
     let warmPaper = true, soundEnabled = true, deferredInstallPrompt = null, audioCtx = null;
 
-    // Zoom & pan
     let scale = 1, panX = 0, panY = 0;
-
-    // Curl state
-    let dragDir = null; // 'next' | 'prev' | null
-    let dragStartX = 0, dragStartY = 0, curlProgress = 0, isAnimatingCurl = false;
-    let pinchStartDist = 0, pinchStartScale = 1, lastTap = 0;
+    let dragDir = null, curlProgress = 0, isAnimatingCurl = false;
+    let zoomAnimation = 0, lastTap = null, lastTouchZoomAt = 0, gesture = null;
+    const pointers = new Map();
 
     const el = (id) => document.getElementById(id);
     const underCanvas = el('underCanvas');
@@ -314,7 +312,7 @@
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
-        const dur = 0.22;
+        const dur = 0.34;
         const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
         const data = buf.getChannelData(0);
         let lp = 0;
@@ -323,7 +321,7 @@
           const n = Math.random() * 2 - 1;
           lp = (lp + 0.07 * n) / 1.07;
           const env = Math.sin(Math.PI * t) ** 1.6;
-          data[i] = (n * 0.16 + lp * 1.6) * env * 0.22;
+          data[i] = (n * 0.035 + lp * 0.24) * env;
         }
         const src = audioCtx.createBufferSource();
         src.buffer = buf;
@@ -454,8 +452,13 @@
     }
 
     function drawCurlFrame(topImg, underImg, progress, dir) {
-      const w = topCanvas.width = underCanvas.width = curlCanvas.width = topImg.width;
-      const h = topCanvas.height = underCanvas.height = curlCanvas.height = topImg.height;
+      const w = topImg.width, h = topImg.height;
+      [topCanvas, underCanvas, curlCanvas].forEach((canvas) => {
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+      });
 
       const uCtx = underCanvas.getContext('2d');
       uCtx.clearRect(0, 0, w, h);
@@ -472,21 +475,24 @@
         return;
       }
 
-      // Diagonal FlipHTML5-style crease line
-      const foldX = dir === 'next' ? w * (1 - p) : w * p;
-      const tilt = w * 0.14 * Math.sin(p * Math.PI);
+      const next = dir === 'next';
+      const foldX = next ? w * (1 - p) : w * p;
+      const tilt = w * 0.035 * Math.sin(p * Math.PI);
+      const foldTop = Math.max(0, Math.min(w, foldX + (next ? tilt : -tilt)));
+      const foldBottom = Math.max(0, Math.min(w, foldX + (next ? -tilt : tilt)));
 
+      // The unturned part remains on top of the revealed page.
       tCtx.save();
       tCtx.beginPath();
-      if (dir === 'next') {
+      if (next) {
         tCtx.moveTo(0, 0);
-        tCtx.lineTo(Math.max(0, foldX + tilt), 0);
-        tCtx.lineTo(Math.max(0, foldX - tilt), h);
+        tCtx.lineTo(foldTop, 0);
+        tCtx.lineTo(foldBottom, h);
         tCtx.lineTo(0, h);
       } else {
         tCtx.moveTo(w, 0);
-        tCtx.lineTo(Math.min(w, foldX - tilt), 0);
-        tCtx.lineTo(Math.min(w, foldX + tilt), h);
+        tCtx.lineTo(foldTop, 0);
+        tCtx.lineTo(foldBottom, h);
         tCtx.lineTo(w, h);
       }
       tCtx.closePath();
@@ -494,24 +500,56 @@
       tCtx.drawImage(topImg, 0, 0, w, h);
       tCtx.restore();
 
-      // Crease shadow + back-of-page curl strip
-      const stripW = w * 0.13 * Math.sin(Math.min(1, p * 1.25) * Math.PI);
-      const sx = dir === 'next' ? foldX : foldX - stripW;
-
-      const grad = cCtx.createLinearGradient(sx, 0, sx + stripW, 0);
-      if (dir === 'next') {
-        grad.addColorStop(0, 'rgba(20, 10, 4, 0.45)');
-        grad.addColorStop(0.35, 'rgba(255, 248, 232, 0.72)');
-        grad.addColorStop(0.75, 'rgba(70, 42, 20, 0.25)');
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      // Cast the folded sheet's soft shadow onto the page underneath.
+      uCtx.save();
+      uCtx.beginPath();
+      if (next) {
+        uCtx.moveTo(foldTop, 0); uCtx.lineTo(w, 0); uCtx.lineTo(w, h); uCtx.lineTo(foldBottom, h);
       } else {
-        grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        grad.addColorStop(0.25, 'rgba(70, 42, 20, 0.25)');
-        grad.addColorStop(0.65, 'rgba(255, 248, 232, 0.72)');
-        grad.addColorStop(1, 'rgba(20, 10, 4, 0.45)');
+        uCtx.moveTo(0, 0); uCtx.lineTo(foldTop, 0); uCtx.lineTo(foldBottom, h); uCtx.lineTo(0, h);
       }
-      cCtx.fillStyle = grad;
+      uCtx.closePath();
+      uCtx.clip();
+      uCtx.beginPath();
+      uCtx.moveTo(foldTop, 0);
+      uCtx.lineTo(foldBottom, h);
+      uCtx.strokeStyle = 'rgba(45, 27, 13, 0.42)';
+      uCtx.lineWidth = Math.max(2, w * 0.006);
+      uCtx.shadowColor = 'rgba(38, 22, 10, 0.46)';
+      uCtx.shadowBlur = w * 0.025;
+      uCtx.stroke();
+      uCtx.restore();
+
+      // The turned sheet's back is a warm, mirrored face with light print bleed-through.
+      cCtx.save();
+      cCtx.beginPath();
+      if (next) {
+        cCtx.moveTo(foldTop, 0); cCtx.lineTo(w, 0); cCtx.lineTo(w, h); cCtx.lineTo(foldBottom, h);
+      } else {
+        cCtx.moveTo(0, 0); cCtx.lineTo(foldTop, 0); cCtx.lineTo(foldBottom, h); cCtx.lineTo(0, h);
+      }
+      cCtx.closePath();
+      cCtx.clip();
+      cCtx.fillStyle = warmPaper ? '#d9c8a9' : '#eee7da';
       cCtx.fillRect(0, 0, w, h);
+      cCtx.globalAlpha = 0.36;
+      cCtx.translate(w, 0);
+      cCtx.scale(-1, 1);
+      cCtx.drawImage(topImg, 0, 0, w, h);
+      cCtx.setTransform(1, 0, 0, 1, 0, 0);
+      cCtx.globalAlpha = 1;
+
+      const ridgeX = (foldTop + foldBottom) / 2;
+      const ridgeWidth = Math.max(12, w * (0.035 + 0.065 * Math.sin(p * Math.PI)));
+      const ridge = cCtx.createLinearGradient(ridgeX - ridgeWidth, 0, ridgeX + ridgeWidth, 0);
+      ridge.addColorStop(0, 'rgba(76, 48, 24, 0.24)');
+      ridge.addColorStop(0.28, 'rgba(255, 248, 229, 0.12)');
+      ridge.addColorStop(0.5, 'rgba(255, 252, 240, 0.68)');
+      ridge.addColorStop(0.72, 'rgba(255, 248, 229, 0.16)');
+      ridge.addColorStop(1, 'rgba(65, 39, 20, 0.22)');
+      cCtx.fillStyle = ridge;
+      cCtx.fillRect(ridgeX - ridgeWidth, 0, ridgeWidth * 2, h);
+      cCtx.restore();
     }
 
     async function syncPages(pageNum) {
@@ -531,32 +569,42 @@
     async function animateCurlTo(targetProgress, dir, commitPage) {
       if (isAnimatingCurl) return;
       isAnimatingCurl = true;
-      const topImg = await renderPageToOffscreen(currentPage);
-      const underNum = dir === 'next' ? currentPage + 1 : currentPage - 1;
-      const underImg = await renderPageToOffscreen(underNum);
-      if (commitPage && underImg) playPaperRustle();
-
-      const start = curlProgress;
-      const t0 = performance.now();
-      const dur = 280;
-
-      await new Promise((resolve) => {
-        function step(now) {
-          const t = Math.min(1, (now - t0) / dur);
-          const ease = 1 - Math.pow(1 - t, 3);
-          curlProgress = start + (targetProgress - start) * ease;
-          drawCurlFrame(topImg, underImg, curlProgress, dir);
-          if (t < 1) requestAnimationFrame(step);
-          else resolve();
+      try {
+        const topImg = await renderPageToOffscreen(currentPage);
+        const underNum = dir === 'next' ? currentPage + 1 : currentPage - 1;
+        const underImg = await renderPageToOffscreen(underNum);
+        if (!topImg) return;
+        if (!underImg) {
+          drawCurlFrame(topImg, null, 0, dir);
+          return;
         }
-        requestAnimationFrame(step);
-      });
+        if (commitPage) playPaperRustle();
 
-      curlProgress = 0;
-      dragDir = null;
-      isAnimatingCurl = false;
-      if (commitPage && underImg) await syncPages(underNum);
-      else drawCurlFrame(topImg, null, 0, dir);
+        const start = curlProgress;
+        const t0 = performance.now();
+        const dur = 360;
+
+        await new Promise((resolve) => {
+          function step(now) {
+            const t = Math.min(1, (now - t0) / dur);
+            const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            curlProgress = start + (targetProgress - start) * ease;
+            drawCurlFrame(topImg, underImg, curlProgress, dir);
+            if (t < 1) requestAnimationFrame(step);
+            else resolve();
+          }
+          requestAnimationFrame(step);
+        });
+
+        curlProgress = 0;
+        dragDir = null;
+        if (commitPage) await syncPages(underNum);
+        else drawCurlFrame(topImg, null, 0, dir);
+      } finally {
+        curlProgress = 0;
+        dragDir = null;
+        isAnimatingCurl = false;
+      }
     }
 
     function applyZoom() {
@@ -564,10 +612,53 @@
       el('zoomLabel').textContent = `${Math.round(scale * 100)}%`;
     }
 
-    function setZoom(next) {
-      scale = Math.min(3.5, Math.max(1, next));
-      if (scale === 1) { panX = 0; panY = 0; }
+    function clampPan() {
+      const stage = el('curlStage');
+      const wrap = el('stageWrap');
+      const maxX = Math.max(0, (stage.clientWidth * scale - wrap.clientWidth) / 2);
+      const maxY = Math.max(0, (stage.clientHeight * scale - wrap.clientHeight) / 2);
+      panX = Math.max(-maxX, Math.min(maxX, panX));
+      panY = Math.max(-maxY, Math.min(maxY, panY));
+    }
+
+    function setZoom(next, anchorX, anchorY) {
+      const newScale = Math.min(3.5, Math.max(1, next));
+      const rect = el('stageWrap').getBoundingClientRect();
+      const x = Number.isFinite(anchorX) ? anchorX : rect.left + rect.width / 2;
+      const y = Number.isFinite(anchorY) ? anchorY : rect.top + rect.height / 2;
+      if (newScale === 1) {
+        panX = 0;
+        panY = 0;
+      } else if (scale !== newScale) {
+        const offsetX = (x - rect.left - rect.width / 2 - panX) / scale;
+        const offsetY = (y - rect.top - rect.height / 2 - panY) / scale;
+        panX = x - rect.left - rect.width / 2 - offsetX * newScale;
+        panY = y - rect.top - rect.height / 2 - offsetY * newScale;
+      }
+      scale = newScale;
+      clampPan();
       applyZoom();
+    }
+
+    function cancelZoomAnimation() {
+      if (zoomAnimation) cancelAnimationFrame(zoomAnimation);
+      zoomAnimation = 0;
+    }
+
+    function zoomTo(next, anchorX, anchorY) {
+      cancelZoomAnimation();
+      const start = scale;
+      const end = Math.min(3.5, Math.max(1, next));
+      const startTime = performance.now();
+      const duration = 240;
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        setZoom(start + (end - start) * eased, anchorX, anchorY);
+        if (t < 1) zoomAnimation = requestAnimationFrame(step);
+        else zoomAnimation = 0;
+      }
+      zoomAnimation = requestAnimationFrame(step);
     }
 
     async function openBook(id) {
@@ -575,6 +666,7 @@
       if (!book) return;
       activeBook = book;
       pageCache.clear();
+      cancelZoomAnimation();
       setZoom(1);
       el('activeBookTitle').textContent = book.title;
       el('libraryView').classList.add('hidden');
@@ -587,64 +679,173 @@
       await syncPages(book.lastPage || 1);
     }
 
-    // Touch curl + pinch/double-tap
     const stageWrap = el('stageWrap');
-    stageWrap.addEventListener('touchstart', async (e) => {
-      if (isAnimatingCurl) return;
-      if (e.touches.length === 2) {
+    function beginPinch() {
+      const points = Array.from(pointers.values()).slice(0, 2);
+      if (points.length < 2) return;
+      cancelZoomAnimation();
+      if (gesture?.kind === 'curl') {
+        curlProgress = 0;
         dragDir = null;
-        pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        pinchStartScale = scale;
+        renderPageToOffscreen(currentPage).then((page) => {
+          if (page && !isAnimatingCurl) drawCurlFrame(page, null, 0, 'next');
+        }).catch((error) => {
+          console.error('Could not reset the page curl:', error);
+          showToast('Page could not be rendered.');
+        });
+      }
+      gesture = {
+        kind: 'pinch',
+        distance: Math.max(1, Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)),
+        scale,
+        x: (points[0].x + points[1].x) / 2,
+        y: (points[0].y + points[1].y) / 2
+      };
+    }
+
+    stageWrap.addEventListener('pointerdown', (e) => {
+      if (isAnimatingCurl || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      cancelZoomAnimation();
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      stageWrap.setPointerCapture(e.pointerId);
+      if (pointers.size > 1) {
+        beginPinch();
+        e.preventDefault();
         return;
       }
-      if (e.touches.length === 1) {
-        const t = e.touches[0];
-        const now = Date.now();
-        if (now - lastTap < 270) { setZoom(scale > 1.1 ? 1 : 2.1); lastTap = 0; return; }
-        lastTap = now;
-        dragStartX = t.clientX;
-        dragStartY = t.clientY;
-        if (scale <= 1.05) {
-          const rect = stageWrap.getBoundingClientRect();
-          const relX = (t.clientX - rect.left) / rect.width;
-          if (relX > 0.55 && currentPage < activePdfDoc?.numPages) dragDir = 'next';
-          else if (relX < 0.45 && currentPage > 1) dragDir = 'prev';
-        }
-      }
-    }, { passive: true });
+      gesture = {
+        kind: scale > 1.001 ? 'pan' : 'pending',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        type: e.pointerType
+      };
+    });
 
-    stageWrap.addEventListener('touchmove', async (e) => {
-      if (e.touches.length === 2 && pinchStartDist) {
-        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        setZoom(pinchStartScale * (d / pinchStartDist));
+    stageWrap.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      if (gesture?.kind === 'pinch') {
+        const points = Array.from(pointers.values()).slice(0, 2);
+        if (points.length === 2) {
+          const distance = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+          setZoom(gesture.scale * distance / gesture.distance, gesture.x, gesture.y);
+        }
+        e.preventDefault();
         return;
       }
-      if (e.touches.length === 1) {
-        const dx = e.touches[0].clientX - dragStartX;
-        const dy = e.touches[0].clientY - dragStartY;
-        if (scale > 1.05) {
-          panX += dx * 0.45; panY += dy * 0.45;
-          dragStartX = e.touches[0].clientX; dragStartY = e.touches[0].clientY;
-          applyZoom();
-          return;
-        }
-        if (dragDir) {
-          const w = stageWrap.clientWidth || 360;
-          curlProgress = dragDir === 'next' ? Math.max(0, Math.min(1, -dx / (w * 0.72))) : Math.max(0, Math.min(1, dx / (w * 0.72)));
-          const topImg = await renderPageToOffscreen(currentPage);
-          const underImg = await renderPageToOffscreen(dragDir === 'next' ? currentPage + 1 : currentPage - 1);
-          if (topImg) drawCurlFrame(topImg, underImg, curlProgress, dragDir);
-        }
-      }
-    }, { passive: true });
+      if (!gesture || gesture.pointerId !== e.pointerId) return;
+      const dx = e.clientX - gesture.startX;
+      const dy = e.clientY - gesture.startY;
 
-    stageWrap.addEventListener('touchend', async () => {
-      pinchStartDist = 0;
-      if (dragDir) {
-        if (curlProgress > 0.34) await animateCurlTo(1, dragDir, true);
-        else await animateCurlTo(0, dragDir, false);
+      if (gesture.kind === 'pan') {
+        panX += e.clientX - gesture.lastX;
+        panY += e.clientY - gesture.lastY;
+        clampPan();
+        applyZoom();
+      } else if (gesture.kind === 'pending' && Math.hypot(dx, dy) > 7) {
+        if (scale > 1.001) {
+          gesture.kind = 'pan';
+        } else {
+          const pageRect = el('curlStage').getBoundingClientRect();
+          const localX = gesture.startX - pageRect.left;
+          const edgeWidth = pageRect.width * 0.18;
+          if (localX >= pageRect.width - edgeWidth && dx < 0 && currentPage < activePdfDoc?.numPages) {
+            gesture.kind = 'curl';
+            gesture.dir = dragDir = 'next';
+          } else if (localX <= edgeWidth && dx > 0 && currentPage > 1) {
+            gesture.kind = 'curl';
+            gesture.dir = dragDir = 'prev';
+          }
+          if (gesture.kind === 'curl') {
+            const currentGesture = gesture;
+            const underPage = currentGesture.dir === 'next' ? currentPage + 1 : currentPage - 1;
+            currentGesture.imagesPromise = Promise.all([
+              renderPageToOffscreen(currentPage),
+              renderPageToOffscreen(underPage)
+            ]).then(([topImg, underImg]) => {
+              if (gesture === currentGesture && topImg) {
+                currentGesture.topImg = topImg;
+                currentGesture.underImg = underImg;
+                drawCurlFrame(topImg, underImg, curlProgress, currentGesture.dir);
+              }
+            }).catch((error) => {
+              console.error('Could not render the page curl:', error);
+              showToast('Page curl could not be rendered.');
+            });
+          }
+        }
       }
-    }, { passive: true });
+
+      if (gesture.kind === 'curl') {
+        const width = Math.max(1, el('curlStage').getBoundingClientRect().width);
+        curlProgress = gesture.dir === 'next'
+          ? Math.max(0, Math.min(1, -dx / (width * 0.72)))
+          : Math.max(0, Math.min(1, dx / (width * 0.72)));
+        if (gesture.topImg) drawCurlFrame(gesture.topImg, gesture.underImg, curlProgress, gesture.dir);
+      }
+      gesture.lastX = e.clientX;
+      gesture.lastY = e.clientY;
+      e.preventDefault();
+    });
+
+    async function finishPointer(e, cancelled) {
+      const point = pointers.get(e.pointerId);
+      pointers.delete(e.pointerId);
+      const finishedGesture = gesture;
+
+      if (finishedGesture?.kind === 'pinch') {
+        const remaining = Array.from(pointers.entries())[0];
+        if (remaining) {
+          const [pointerId, position] = remaining;
+          gesture = {
+            kind: scale > 1.001 ? 'pan' : 'pending',
+            pointerId,
+            startX: position.x, startY: position.y,
+            lastX: position.x, lastY: position.y,
+            type: position.type
+          };
+        } else gesture = null;
+        return;
+      }
+      if (!finishedGesture || finishedGesture.pointerId !== e.pointerId) return;
+      gesture = null;
+
+      if (finishedGesture.kind === 'curl') {
+        const commit = !cancelled && curlProgress > 0.34;
+        await animateCurlTo(commit ? 1 : 0, finishedGesture.dir, commit);
+        return;
+      }
+      if (cancelled || finishedGesture.kind !== 'pending' || !point || point.type !== 'touch') return;
+
+      const moved = Math.hypot(point.x - finishedGesture.startX, point.y - finishedGesture.startY);
+      if (moved > 10) return;
+      const now = Date.now();
+      if (lastTap && now - lastTap.time < 320 && Math.hypot(point.x - lastTap.x, point.y - lastTap.y) < 40) {
+        lastTap = null;
+        lastTouchZoomAt = now;
+        zoomTo(scale > 1.05 ? 1 : 2.2, point.x, point.y);
+      } else lastTap = { time: now, x: point.x, y: point.y };
+    }
+
+    const handlePointerFinish = (e, cancelled) => {
+      finishPointer(e, cancelled).catch((error) => {
+        console.error('Could not complete the page curl:', error);
+        showToast('Page curl could not be completed.');
+      });
+    };
+    stageWrap.addEventListener('pointerup', (e) => handlePointerFinish(e, false));
+    stageWrap.addEventListener('pointercancel', (e) => handlePointerFinish(e, true));
+    stageWrap.addEventListener('lostpointercapture', (e) => {
+      if (pointers.has(e.pointerId)) handlePointerFinish(e, true);
+    });
+    stageWrap.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      if (Date.now() - lastTouchZoomAt < 600) return;
+      zoomTo(scale > 1.05 ? 1 : 2.2, e.clientX, e.clientY);
+    });
 
     // Buttons & upload
     el('nextPageBtn').onclick = () => { if (currentPage < activePdfDoc?.numPages) animateCurlTo(1, 'next', true); };

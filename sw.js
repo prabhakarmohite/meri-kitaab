@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meri-kitaab-v3';
+const CACHE_NAME = 'meri-kitaab-v4';
 const ASSETS = [
   './',
   './index.html',
